@@ -172,6 +172,38 @@ func TestPRStep_BitbucketLeavesAnotherAccountsEvidenceCommentAlone(t *testing.T)
 	}
 }
 
+func TestPRStep_BitbucketEvidenceCommentRedactsOperatorPathsInLabels(t *testing.T) {
+	t.Parallel()
+	api := newFakeBitbucketPRAPI(t, 42, "https://bitbucket.org/test/repo/pull-requests/42")
+	dir, baseSHA, headSHA := setupGitRepo(t)
+	sctx := newTestContextWithDBRecords(t, prDraftAgent(), dir, baseSHA, headSHA, config.Commands{})
+	enableDefaultEvidence(sctx)
+	sctx.Env = fakeBitbucketEnv(api.server.URL)
+	sctx.Repo.UpstreamURL = "git@ssh.bitbucket.org:test/repo.git"
+	png := writeEvidenceFile(t, sctx.EvidenceDir, "login.png", []byte("png-bytes"))
+	label := "Login page /home/alice/.no-mistakes/evidence/01ABC/login.png from " + sctx.WorkDir + "/web"
+	findings := fmt.Sprintf(`{"findings":[],"summary":"","testing_summary":"Evidence was collected.","artifacts":[{"kind":"screenshot","label":%q,"path":%q}]}`, label, png)
+	insertCompletedStep(t, sctx, types.StepTest, findings, "")
+
+	outcome, err := (&PRStep{}).Execute(sctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(outcome.EvidenceLinks) != 1 || len(api.comments) != 1 {
+		t.Fatalf("links=%v comments=%d; want the image still posted", outcome.EvidenceLinks, len(api.comments))
+	}
+	raw := api.comments[0].Raw
+	for _, leak := range []string{"/home/alice", "alice", sctx.WorkDir} {
+		if strings.Contains(raw, leak) {
+			t.Fatalf("evidence comment leaks %q:\n%s", leak, raw)
+		}
+	}
+	if !strings.Contains(raw, "Login page ~/.no-mistakes/evidence/01ABC/login.png") {
+		t.Fatalf("evidence comment should keep the label with the home prefix redacted:\n%s", raw)
+	}
+}
+
 func TestPRStep_BitbucketNewPRGetsTheEvidenceComment(t *testing.T) {
 	t.Parallel()
 	api := newFakeBitbucketPRAPI(t, 0, "")

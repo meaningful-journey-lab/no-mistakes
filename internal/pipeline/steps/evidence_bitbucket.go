@@ -83,7 +83,8 @@ func (s *PRStep) publishPREvidenceComment(sctx *pipeline.StepContext, host scm.H
 		return nil
 	}
 
-	if err := commenter.UpsertMarkedComment(sctx.Ctx, pr, bitbucketEvidenceMarker, renderBitbucketEvidenceComment(images, sctx.Run.HeadSHA)); err != nil {
+	body := redactPRContent(prContent{Body: renderBitbucketEvidenceComment(images, sctx.Run.HeadSHA)}, sctx.WorkDir, nmWorktreesRoot()).Body
+	if err := commenter.UpsertMarkedComment(sctx.Ctx, pr, bitbucketEvidenceMarker, body); err != nil {
 		sctx.Log(fmt.Sprintf("Bitbucket evidence comment failed, keeping the PR as it is: %v", err))
 		return nil
 	}

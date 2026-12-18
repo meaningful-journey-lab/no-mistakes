@@ -4,8 +4,9 @@
 //
 // It guarantees nothing on its own about what no-mistakes publishes: coverage
 // is exactly the set of publication boundaries that call it. Today that is the
-// pull request title and body (PRStep.buildPRContent) and the text files the
-// opt-in evidence branch publishes (evidence.Publish). Agent-authored commit
+// pull request title and body (PRStep.buildPRContent), the Bitbucket evidence
+// comment (PRStep.publishPREvidenceComment), and the text files the opt-in
+// evidence branch publishes (evidence.Publish). Agent-authored commit
 // subjects, which reach the remote through the auto-fix commit path
 // (commitAgentFixes -> Commit.RenderFixMessage), are a separate surface with a
 // different rendering and are deliberately not covered.
