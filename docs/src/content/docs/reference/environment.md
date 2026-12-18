@@ -147,7 +147,7 @@ Override the Bitbucket Cloud API base URL.
 |         |                                 |
 | ------- | ------------------------------- |
 | Type    | `string`                        |
-| Default | `https://api.bitbucket.org/2.0` |
+| Default | `https://api.bitbucket.org`     |
 
 Useful for mocking in tests or pointing at a proxy.
 

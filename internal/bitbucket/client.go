@@ -77,7 +77,7 @@ func NewClientFromEnv(env []string) (*Client, error) {
 		baseURL = defaultAPIBaseURL
 	}
 	return &Client{
-		baseURL: strings.TrimRight(baseURL, "/"),
+		baseURL: strings.TrimRight(strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/2.0"), "/"),
 		email:   email,
 		token:   token,
 		httpClient: &http.Client{

@@ -160,7 +160,7 @@ export NO_MISTAKES_BITBUCKET_EMAIL=you@example.com
 export NO_MISTAKES_BITBUCKET_API_TOKEN=your-api-token
 
 # Optional: override the API base URL
-export NO_MISTAKES_BITBUCKET_API_BASE_URL=https://api.bitbucket.org/2.0
+export NO_MISTAKES_BITBUCKET_API_BASE_URL=https://api.bitbucket.org
 ```
 
 Get an API token from [Bitbucket account settings](https://bitbucket.org/account/settings/app-passwords/).
