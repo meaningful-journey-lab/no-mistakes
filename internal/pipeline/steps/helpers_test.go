@@ -380,6 +380,17 @@ func fakeBitbucketEnv(apiBaseURL string) []string {
 	}
 }
 
+// noBitbucketCredentialsEnv pins the Bitbucket credentials to empty in a step
+// environment. An unset step env falls back to the process environment, so a
+// test that expects "credentials missing" would otherwise reach the real API
+// on any machine that exports them.
+func noBitbucketCredentialsEnv() []string {
+	return []string{
+		"NO_MISTAKES_BITBUCKET_EMAIL=",
+		"NO_MISTAKES_BITBUCKET_API_TOKEN=",
+	}
+}
+
 type fakeBitbucketCIAPI struct {
 	server         *httptest.Server
 	prState        string

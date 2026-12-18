@@ -165,6 +165,8 @@ export NO_MISTAKES_BITBUCKET_API_BASE_URL=https://api.bitbucket.org/2.0
 
 Get an API token from [Bitbucket account settings](https://bitbucket.org/account/settings/app-passwords/).
 
+The repository is resolved from the upstream remote. Any of these forms works, with or without a trailing `.git` or `/`: scp-style (`git@bitbucket.org:workspace/repo.git`, or `git@ssh.bitbucket.org:workspace/repo.git` since Bitbucket Cloud's SSH host moved), `ssh://git@ssh.bitbucket.org[:port]/workspace/repo.git`, and `https://[user@]bitbucket.org/workspace/repo.git`. The host must be `bitbucket.org` or one of its subdomains; look-alike hosts such as `bitbucket.org.example.com` are rejected.
+
 **What you get:**
 
 - PR creation and update

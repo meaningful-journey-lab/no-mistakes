@@ -86,32 +86,53 @@ func NewClientFromEnv(env []string) (*Client, error) {
 	}, nil
 }
 
+// ParseRepoRef extracts the workspace and repository slug from a Bitbucket
+// Cloud remote or PR URL. It accepts the scp form ([user@]host:ws/repo), ssh://
+// and https:// URLs (with optional userinfo and port), each with or without a
+// trailing ".git" or "/", and PR URLs (.../ws/repo/pull-requests/N). The host
+// must be bitbucket.org or a subdomain of it (Bitbucket Cloud serves SSH from
+// ssh.bitbucket.org); anything else, including look-alike hosts, is rejected.
 func ParseRepoRef(raw string) (RepoRef, error) {
 	trimmed := strings.TrimSpace(raw)
-	trimmed = strings.TrimSuffix(trimmed, ".git")
 
-	if strings.HasPrefix(trimmed, "git@bitbucket.org:") {
-		path := strings.TrimPrefix(trimmed, "git@bitbucket.org:")
-		return parseRepoPath(path)
+	var host, path string
+	if strings.Contains(trimmed, "://") {
+		parsed, err := url.Parse(trimmed)
+		if err != nil {
+			return RepoRef{}, fmt.Errorf("parse bitbucket repo URL: %w", err)
+		}
+		host, path = parsed.Hostname(), parsed.Path
+	} else {
+		// scp-like syntax: [user@]host:path. A first segment before the colon
+		// that contains a slash is a local path, not a host.
+		hostPart, rest, ok := strings.Cut(trimmed, ":")
+		if !ok || strings.Contains(hostPart, "/") {
+			return RepoRef{}, fmt.Errorf("unsupported Bitbucket repo URL %q", trimmed)
+		}
+		if at := strings.LastIndex(hostPart, "@"); at >= 0 {
+			hostPart = hostPart[at+1:]
+		}
+		host, path = hostPart, rest
 	}
 
-	parsed, err := url.Parse(trimmed)
-	if err != nil {
-		return RepoRef{}, fmt.Errorf("parse bitbucket repo URL: %w", err)
-	}
-	host := strings.ToLower(parsed.Hostname())
+	host = strings.ToLower(host)
 	if host != "bitbucket.org" && !strings.HasSuffix(host, ".bitbucket.org") {
-		return RepoRef{}, fmt.Errorf("unsupported Bitbucket host %q", parsed.Host)
+		return RepoRef{}, fmt.Errorf("unsupported Bitbucket host %q", host)
 	}
-	return parseRepoPath(strings.TrimPrefix(parsed.Path, "/"))
+	return parseRepoPath(path)
 }
 
 func parseRepoPath(path string) (RepoRef, error) {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
-	if len(parts) < 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+	if len(parts) < 2 {
 		return RepoRef{}, fmt.Errorf("invalid Bitbucket repository path %q", path)
 	}
-	return RepoRef{Workspace: parts[0], RepoSlug: parts[1]}, nil
+	workspace := strings.TrimSpace(parts[0])
+	slug := strings.TrimSpace(strings.TrimSuffix(parts[1], ".git"))
+	if workspace == "" || slug == "" {
+		return RepoRef{}, fmt.Errorf("invalid Bitbucket repository path %q", path)
+	}
+	return RepoRef{Workspace: workspace, RepoSlug: slug}, nil
 }
 
 func (c *Client) FindOpenPRBySourceBranch(ctx context.Context, repo RepoRef, branch, destBranch string) (*PullRequest, error) {

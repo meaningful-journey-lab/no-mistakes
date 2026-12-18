@@ -451,6 +451,35 @@ func TestResolveBitbucketRepoRef_RedactsCredentialInError(t *testing.T) {
 	}
 }
 
+// Bitbucket Cloud serves SSH from ssh.bitbucket.org, so every clone's origin
+// is git@ssh.bitbucket.org:<workspace>/<repo>.git. The PR and CI steps used to
+// skip because the host could not be built from it.
+func TestBuildHostResolvesBitbucketSSHHostUpstream(t *testing.T) {
+	t.Parallel()
+	for _, upstream := range []string{
+		"git@ssh.bitbucket.org:iqxbusiness/demo.git",
+		"git@bitbucket.org:iqxbusiness/demo.git",
+		"ssh://git@ssh.bitbucket.org/iqxbusiness/demo.git",
+		"https://bitbucket.org/iqxbusiness/demo.git",
+	} {
+		t.Run(upstream, func(t *testing.T) {
+			t.Parallel()
+			dir, baseSHA, headSHA := setupGitRepo(t)
+			sctx := newTestContext(t, &mockAgent{name: "test"}, dir, baseSHA, headSHA, config.Commands{})
+			sctx.Env = fakeBitbucketEnv("http://127.0.0.1:1")
+			sctx.Repo.UpstreamURL = upstream
+
+			host, skip := buildHost(sctx, scm.ProviderBitbucket)
+			if host == nil {
+				t.Fatalf("buildHost returned nil host, skip reason %q", skip)
+			}
+			if host.Provider() != scm.ProviderBitbucket {
+				t.Fatalf("provider = %q, want bitbucket", host.Provider())
+			}
+		})
+	}
+}
+
 func TestLatestBitbucketStatusesKeepsNewestStatusPerCheck(t *testing.T) {
 	t.Parallel()
 

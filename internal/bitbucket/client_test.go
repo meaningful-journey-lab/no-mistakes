@@ -55,6 +55,76 @@ func TestParseRepoRefRejectsLookalikeHosts(t *testing.T) {
 	}
 }
 
+func TestParseRepoRefFormats(t *testing.T) {
+	want := RepoRef{Workspace: "iqxbusiness", RepoSlug: "iqx.demo"}
+	tests := []struct {
+		name string
+		raw  string
+	}{
+		{"scp bitbucket.org with .git", "git@bitbucket.org:iqxbusiness/iqx.demo.git"},
+		{"scp bitbucket.org without .git", "git@bitbucket.org:iqxbusiness/iqx.demo"},
+		{"scp ssh.bitbucket.org with .git", "git@ssh.bitbucket.org:iqxbusiness/iqx.demo.git"},
+		{"scp ssh.bitbucket.org without .git", "git@ssh.bitbucket.org:iqxbusiness/iqx.demo"},
+		{"scp other user on bitbucket.org", "deploy@bitbucket.org:iqxbusiness/iqx.demo.git"},
+		{"scp other user on subdomain", "deploy@ssh.bitbucket.org:iqxbusiness/iqx.demo.git"},
+		{"scp mixed case host", "git@SSH.Bitbucket.org:iqxbusiness/iqx.demo.git"},
+		{"scp trailing slash", "git@ssh.bitbucket.org:iqxbusiness/iqx.demo.git/"},
+		{"scp surrounding whitespace", "  git@ssh.bitbucket.org:iqxbusiness/iqx.demo.git\n"},
+		{"ssh url bitbucket.org", "ssh://git@bitbucket.org/iqxbusiness/iqx.demo.git"},
+		{"ssh url ssh.bitbucket.org", "ssh://git@ssh.bitbucket.org/iqxbusiness/iqx.demo.git"},
+		{"ssh url ssh.bitbucket.org with port", "ssh://git@ssh.bitbucket.org:22/iqxbusiness/iqx.demo.git"},
+		{"ssh url bitbucket.org with port", "ssh://git@bitbucket.org:7999/iqxbusiness/iqx.demo"},
+		{"https with .git", "https://bitbucket.org/iqxbusiness/iqx.demo.git"},
+		{"https without .git", "https://bitbucket.org/iqxbusiness/iqx.demo"},
+		{"https with user", "https://someone@bitbucket.org/iqxbusiness/iqx.demo.git"},
+		{"https with user and password", "https://someone:secret@bitbucket.org/iqxbusiness/iqx.demo.git"},
+		{"https trailing slash", "https://bitbucket.org/iqxbusiness/iqx.demo/"},
+		{"https .git trailing slash", "https://bitbucket.org/iqxbusiness/iqx.demo.git/"},
+		{"PR URL fallback", "https://bitbucket.org/iqxbusiness/iqx.demo/pull-requests/42"},
+		{"PR URL fallback with trailing slash", "https://bitbucket.org/iqxbusiness/iqx.demo/pull-requests/42/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseRepoRef(tt.raw)
+			if err != nil {
+				t.Fatalf("ParseRepoRef(%q) returned error: %v", tt.raw, err)
+			}
+			if got != want {
+				t.Fatalf("ParseRepoRef(%q) = %#v, want %#v", tt.raw, got, want)
+			}
+		})
+	}
+}
+
+func TestParseRepoRefRejectsNonBitbucket(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+	}{
+		{"empty", ""},
+		{"github scp", "git@github.com:iqxbusiness/iqx.demo.git"},
+		{"github https", "https://github.com/iqxbusiness/iqx.demo.git"},
+		{"lookalike suffix https", "https://bitbucket.org.evil.com/iqxbusiness/iqx.demo.git"},
+		{"lookalike prefix https", "https://notbitbucket.org/iqxbusiness/iqx.demo.git"},
+		{"lookalike suffix scp", "git@bitbucket.org.evil.com:iqxbusiness/iqx.demo.git"},
+		{"lookalike prefix scp", "git@notbitbucket.org:iqxbusiness/iqx.demo.git"},
+		{"lookalike ssh url", "ssh://git@notbitbucket.org/iqxbusiness/iqx.demo.git"},
+		{"lookalike userinfo https", "https://bitbucket.org@evil.com/iqxbusiness/iqx.demo.git"},
+		{"lookalike userinfo scp", "bitbucket.org@evil.com:iqxbusiness/iqx.demo.git"},
+		{"lookalike dot-less", "https://xbitbucket.org/iqxbusiness/iqx.demo.git"},
+		{"local path", "/srv/git/iqxbusiness/iqx.demo.git"},
+		{"missing repo", "git@ssh.bitbucket.org:iqxbusiness"},
+		{"missing repo https", "https://bitbucket.org/iqxbusiness/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, err := ParseRepoRef(tt.raw); err == nil {
+				t.Fatalf("ParseRepoRef(%q) = %#v, want error", tt.raw, got)
+			}
+		})
+	}
+}
+
 func TestListPRStatusesFollowsPagination(t *testing.T) {
 	repo := RepoRef{Workspace: "test", RepoSlug: "repo"}
 	var pageCalls int
