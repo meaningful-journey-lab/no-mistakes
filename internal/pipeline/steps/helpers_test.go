@@ -331,9 +331,15 @@ type fakeBitbucketPRAPI struct {
 }
 
 type fakeBitbucketComment struct {
-	ID  int
-	Raw string
+	ID     int
+	Raw    string
+	Author string
 }
+
+// fakeBitbucketAccountID is the account the fake API's credentials
+// authenticate as; comments it creates are authored by it, and, like
+// Bitbucket, it refuses to edit comments written by anyone else.
+const fakeBitbucketAccountID = "acct-me"
 
 var fakeBitbucketCommentPath = regexp.MustCompile(`^/2\.0/repositories/test/repo/pullrequests/(\d+)/comments(?:/(\d+))?$`)
 
@@ -341,7 +347,7 @@ func (api *fakeBitbucketPRAPI) handleComments(t *testing.T, w http.ResponseWrite
 	t.Helper()
 	w.Header().Set("Content-Type", "application/json")
 	writeComment := func(c fakeBitbucketComment) {
-		fmt.Fprintf(w, `{"id":%d,"content":{"raw":%s}}`, c.ID, strconv.Quote(c.Raw))
+		fmt.Fprintf(w, `{"id":%d,"content":{"raw":%s},"user":{"account_id":%q}}`, c.ID, strconv.Quote(c.Raw), c.Author)
 	}
 	readRaw := func() string {
 		var payload struct {
@@ -358,13 +364,13 @@ func (api *fakeBitbucketPRAPI) handleComments(t *testing.T, w http.ResponseWrite
 	case r.Method == http.MethodGet && match[2] == "":
 		values := make([]string, 0, len(api.comments))
 		for _, c := range api.comments {
-			values = append(values, fmt.Sprintf(`{"id":%d,"content":{"raw":%s}}`, c.ID, strconv.Quote(c.Raw)))
+			values = append(values, fmt.Sprintf(`{"id":%d,"content":{"raw":%s},"user":{"account_id":%q}}`, c.ID, strconv.Quote(c.Raw), c.Author))
 		}
 		fmt.Fprintf(w, `{"values":[%s]}`, strings.Join(values, ","))
 	case r.Method == http.MethodPost && match[2] == "":
 		api.commentPosts++
 		api.commentPRPaths = append(api.commentPRPaths, match[1])
-		c := fakeBitbucketComment{ID: 1000 + len(api.comments), Raw: readRaw()}
+		c := fakeBitbucketComment{ID: 1000 + len(api.comments), Raw: readRaw(), Author: fakeBitbucketAccountID}
 		api.comments = append(api.comments, c)
 		w.WriteHeader(http.StatusCreated)
 		writeComment(c)
@@ -373,6 +379,10 @@ func (api *fakeBitbucketPRAPI) handleComments(t *testing.T, w http.ResponseWrite
 		id, _ := strconv.Atoi(match[2])
 		for i := range api.comments {
 			if api.comments[i].ID == id {
+				if api.comments[i].Author != fakeBitbucketAccountID {
+					http.Error(w, "only the author can edit this comment", http.StatusForbidden)
+					return
+				}
 				api.comments[i].Raw = readRaw()
 				writeComment(api.comments[i])
 				return
@@ -466,6 +476,9 @@ func newFakeBitbucketPRAPI(t *testing.T, existingPRID int, existingPRURL string)
 				api.existingPRID,
 				api.existingPRURL,
 			)
+		case r.Method == http.MethodGet && r.URL.Path == "/2.0/user":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"account_id":%q}`, fakeBitbucketAccountID)
 		case r.Method == http.MethodPost && r.URL.Path == "/2.0/repositories/test/repo/downloads":
 			api.handleDownloads(t, w, r)
 		case fakeBitbucketCommentPath.MatchString(r.URL.Path):

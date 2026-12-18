@@ -15,9 +15,10 @@ import (
 
 // Comment is one pull-request comment. Raw is the Markdown source as written.
 type Comment struct {
-	ID      int
-	Raw     string
-	Deleted bool
+	ID       int
+	Raw      string
+	Deleted  bool
+	AuthorID string
 }
 
 type bitbucketComment struct {
@@ -26,10 +27,28 @@ type bitbucketComment struct {
 	Content struct {
 		Raw string `json:"raw"`
 	} `json:"content"`
+	User struct {
+		AccountID string `json:"account_id"`
+	} `json:"user"`
 }
 
 func (c bitbucketComment) toComment() *Comment {
-	return &Comment{ID: c.ID, Raw: c.Content.Raw, Deleted: c.Deleted}
+	return &Comment{ID: c.ID, Raw: c.Content.Raw, Deleted: c.Deleted, AuthorID: c.User.AccountID}
+}
+
+// CurrentAccountID returns the Atlassian account ID the configured credentials
+// authenticate as.
+func (c *Client) CurrentAccountID(ctx context.Context) (string, error) {
+	var response struct {
+		AccountID string `json:"account_id"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/2.0/user", nil, nil, &response); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(response.AccountID) == "" {
+		return "", fmt.Errorf("decode Bitbucket user: missing account_id")
+	}
+	return response.AccountID, nil
 }
 
 func (c *Client) ListPRComments(ctx context.Context, repo RepoRef, prID int) ([]Comment, error) {

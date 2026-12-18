@@ -133,7 +133,7 @@ func TestPRStep_BitbucketRerunUpdatesTheSameEvidenceComment(t *testing.T) {
 func TestPRStep_BitbucketAdoptsAnEarlierEvidenceCommentByMarker(t *testing.T) {
 	t.Parallel()
 	api := newFakeBitbucketPRAPI(t, 42, "https://bitbucket.org/test/repo/pull-requests/42")
-	api.comments = []fakeBitbucketComment{{ID: 3, Raw: "LGTM"}, {ID: 7, Raw: bitbucketEvidenceMarker + "\nstale"}}
+	api.comments = []fakeBitbucketComment{{ID: 3, Raw: "LGTM", Author: "acct-other"}, {ID: 7, Raw: bitbucketEvidenceMarker + "\nstale", Author: fakeBitbucketAccountID}}
 	sctx, _ := bitbucketEvidenceFixture(t, api, map[string]string{"a.png": "alpha-bytes"})
 
 	if _, err := (&PRStep{}).Execute(sctx); err != nil {
@@ -145,6 +145,30 @@ func TestPRStep_BitbucketAdoptsAnEarlierEvidenceCommentByMarker(t *testing.T) {
 	}
 	if api.comments[0].Raw != "LGTM" || strings.Contains(api.comments[1].Raw, "stale") || !strings.Contains(api.comments[1].Raw, "downloads/") {
 		t.Fatalf("comments = %#v, want the marked comment rewritten and the other untouched", api.comments)
+	}
+}
+
+func TestPRStep_BitbucketLeavesAnotherAccountsEvidenceCommentAlone(t *testing.T) {
+	t.Parallel()
+	api := newFakeBitbucketPRAPI(t, 42, "https://bitbucket.org/test/repo/pull-requests/42")
+	api.comments = []fakeBitbucketComment{{ID: 7, Raw: bitbucketEvidenceMarker + "\nteammate's evidence", Author: "acct-teammate"}}
+	sctx, _ := bitbucketEvidenceFixture(t, api, map[string]string{"a.png": "alpha-bytes"})
+
+	for i := 0; i < 2; i++ {
+		outcome, err := (&PRStep{}).Execute(sctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(outcome.EvidenceLinks) != 1 {
+			t.Fatalf("run %d: EvidenceLinks = %v, want this account's evidence to reach the PR", i+1, outcome.EvidenceLinks)
+		}
+	}
+
+	if api.comments[0].Raw != bitbucketEvidenceMarker+"\nteammate's evidence" {
+		t.Fatalf("the teammate's comment was rewritten: %q", api.comments[0].Raw)
+	}
+	if api.commentPosts != 1 || api.commentPuts != 1 || len(api.comments) != 2 || api.comments[1].Author != fakeBitbucketAccountID {
+		t.Fatalf("%d posts, %d puts, comments %#v; want one own comment created, then updated in place", api.commentPosts, api.commentPuts, api.comments)
 	}
 }
 

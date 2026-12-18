@@ -152,23 +152,30 @@ func TestUploadDownloadSurfacesAPIFailure(t *testing.T) {
 	}
 }
 
-func TestUpsertMarkedCommentUpdatesInPlaceOrCreates(t *testing.T) {
+func TestUpsertMarkedCommentUpdatesOnlyTheCallersOwnLiveComment(t *testing.T) {
 	const marker = "<!-- marker -->"
-	comments := []fakeComment{{1, "unrelated"}, {2, "deleted " + marker}, {3, marker + " old"}}
+	comments := []fakeComment{
+		{1, "unrelated", "acct-me"},
+		{2, "deleted " + marker, "acct-me"},
+		{3, marker + " theirs", "acct-other"},
+		{4, marker + " mine", "acct-me"},
+	}
 	deleted := map[int]bool{2: true}
 	var posts, puts []string
 	client := newCommentTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/2.0/user":
+			fmt.Fprint(w, `{"account_id":"acct-me"}`)
 		case r.Method == http.MethodGet:
 			values := make([]string, 0)
 			for _, c := range comments {
 				raw, _ := json.Marshal(c.raw)
-				values = append(values, fmt.Sprintf(`{"id":%d,"deleted":%v,"content":{"raw":%s}}`, c.id, deleted[c.id], raw))
+				values = append(values, fmt.Sprintf(`{"id":%d,"deleted":%v,"content":{"raw":%s},"user":{"account_id":%q}}`, c.id, deleted[c.id], raw, c.author))
 			}
 			fmt.Fprintf(w, `{"values":[%s]}`, strings.Join(values, ","))
 		case r.Method == http.MethodPut:
 			puts = append(puts, r.URL.Path)
-			fmt.Fprint(w, `{"id":3,"content":{"raw":"x"}}`)
+			fmt.Fprint(w, `{"id":4,"content":{"raw":"x"}}`)
 		case r.Method == http.MethodPost:
 			posts = append(posts, r.URL.Path)
 			w.WriteHeader(http.StatusCreated)
@@ -181,17 +188,17 @@ func TestUpsertMarkedCommentUpdatesInPlaceOrCreates(t *testing.T) {
 	if err := host.UpsertMarkedComment(context.Background(), pr, marker, marker+" new"); err != nil {
 		t.Fatal(err)
 	}
-	if len(posts) != 0 || len(puts) != 1 || puts[0] != "/2.0/repositories/ws/repo/pullrequests/7/comments/3" {
-		t.Fatalf("posts=%v puts=%v, want one PUT to the live marked comment 3 and no POST", posts, puts)
+	if len(posts) != 0 || len(puts) != 1 || puts[0] != "/2.0/repositories/ws/repo/pullrequests/7/comments/4" {
+		t.Fatalf("posts=%v puts=%v, want one PUT to the caller's own live marked comment 4 and no POST", posts, puts)
 	}
 
-	comments = comments[:2]
+	comments = comments[:3]
 	posts, puts = nil, nil
 	if err := host.UpsertMarkedComment(context.Background(), pr, marker, marker+" new"); err != nil {
 		t.Fatal(err)
 	}
 	if len(posts) != 1 || len(puts) != 0 {
-		t.Fatalf("posts=%v puts=%v, want one POST when only a deleted comment carries the marker", posts, puts)
+		t.Fatalf("posts=%v puts=%v, want one POST when the only live marked comment is another account's", posts, puts)
 	}
 
 	if err := host.UpsertMarkedComment(context.Background(), pr, marker, "no marker in body"); err == nil {
@@ -199,7 +206,28 @@ func TestUpsertMarkedCommentUpdatesInPlaceOrCreates(t *testing.T) {
 	}
 }
 
+func TestCurrentAccountIDReadsTheAuthenticatedAccount(t *testing.T) {
+	client := newCommentTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/2.0/user" {
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		fmt.Fprint(w, `{"account_id":"557058:abc","display_name":"Me"}`)
+	})
+	got, err := client.CurrentAccountID(context.Background())
+	if err != nil || got != "557058:abc" {
+		t.Fatalf("CurrentAccountID = %q, %v", got, err)
+	}
+
+	empty := newCommentTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"display_name":"Me"}`)
+	})
+	if _, err := empty.CurrentAccountID(context.Background()); err == nil {
+		t.Fatal("expected a response without account_id to be refused")
+	}
+}
+
 type fakeComment struct {
-	id  int
-	raw string
+	id     int
+	raw    string
+	author string
 }

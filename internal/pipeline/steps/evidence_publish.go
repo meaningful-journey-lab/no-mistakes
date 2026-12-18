@@ -30,6 +30,14 @@ type evidenceLinks struct {
 	files map[string]bool
 }
 
+func (s *PRStep) runEvidenceLinks(sctx *pipeline.StepContext) *evidenceLinks {
+	if !s.evidenceReady {
+		s.evidence = publishRunEvidence(sctx)
+		s.evidenceReady = true
+	}
+	return s.evidence
+}
+
 // publishRunEvidence copies this run's evidence directory onto the repository's
 // orphan evidence branch and returns the links the PR body should use. It
 // returns nil whenever evidence is not opted in, there is nothing to publish,

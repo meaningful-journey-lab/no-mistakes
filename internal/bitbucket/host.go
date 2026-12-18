@@ -80,9 +80,10 @@ func (h *Host) UploadDownload(ctx context.Context, name, path string) (string, e
 }
 
 // UpsertMarkedComment writes body as a PR comment identified by marker: the
-// first live comment containing marker is updated in place, otherwise a new
-// comment is posted, so a re-run never stacks duplicates. body must contain
-// marker.
+// first live comment containing marker that the authenticated account wrote is
+// updated in place (Bitbucket lets only an author edit a comment), otherwise a
+// new comment is posted, so a re-run never stacks duplicates and each account
+// keeps its own comment. body must contain marker.
 func (h *Host) UpsertMarkedComment(ctx context.Context, pr *scm.PR, marker, body string) error {
 	if h.client == nil {
 		return errors.New("bitbucket client is not configured")
@@ -94,12 +95,16 @@ func (h *Host) UpsertMarkedComment(ctx context.Context, pr *scm.PR, marker, body
 	if err != nil {
 		return fmt.Errorf("invalid Bitbucket PR number %q: %w", pr.Number, err)
 	}
+	account, err := h.client.CurrentAccountID(ctx)
+	if err != nil {
+		return err
+	}
 	comments, err := h.client.ListPRComments(ctx, h.repo, id)
 	if err != nil {
 		return err
 	}
 	for _, comment := range comments {
-		if comment.Deleted || !strings.Contains(comment.Raw, marker) {
+		if comment.Deleted || comment.AuthorID != account || !strings.Contains(comment.Raw, marker) {
 			continue
 		}
 		_, err := h.client.UpdatePRComment(ctx, h.repo, id, comment.ID, body)

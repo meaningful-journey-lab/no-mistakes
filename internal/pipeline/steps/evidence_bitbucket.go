@@ -63,7 +63,7 @@ func (s *PRStep) publishPREvidenceComment(sctx *pipeline.StepContext, host scm.H
 		return nil
 	}
 
-	links := publishRunEvidence(sctx)
+	links := s.runEvidenceLinks(sctx)
 	upload := sctx.Config != nil && sctx.Config.Test.Evidence.AttachMedia
 	var images []evidenceImage
 	seen := make(map[string]bool)

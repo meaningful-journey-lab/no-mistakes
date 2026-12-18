@@ -27,6 +27,12 @@ type PRStep struct {
 	// the GitHub host's user-attachments client. Tests inject a stub so they
 	// never talk to live GitHub.
 	mediaUploader userAssetUploader
+
+	// evidence caches this execution's evidence-branch publication so the PR
+	// render and the Bitbucket evidence comment share one publish. Execute
+	// resets it; a step instance serves one run.
+	evidence      *evidenceLinks
+	evidenceReady bool
 }
 
 type prContent struct {
@@ -104,6 +110,7 @@ func (s *PRStep) Name() types.StepName { return types.StepPR }
 
 func (s *PRStep) Execute(sctx *pipeline.StepContext) (*pipeline.StepOutcome, error) {
 	sctx.PublicIntentBrief = ""
+	s.evidence, s.evidenceReady = nil, false
 	if err := assertPipelineHeadContinuity(sctx, s.Name()); err != nil {
 		return nil, err
 	}
@@ -880,7 +887,7 @@ func (s *PRStep) buildPipelineSectionFor(sctx *pipeline.StepContext, provider sc
 	if sctx.Config != nil {
 		compact = sctx.Config.Test.Evidence.Compact
 	}
-	testingMD = buildPRTestingSummary(steps, rounds, sctx.Repo.UpstreamURL, sctx.Run.HeadSHA, sctx.WorkDir, testEvidenceDir(sctx), publishRunEvidence(sctx), provider, s.attachRunEvidenceMedia(sctx, provider, steps, rounds), compact)
+	testingMD = buildPRTestingSummary(steps, rounds, sctx.Repo.UpstreamURL, sctx.Run.HeadSHA, sctx.WorkDir, testEvidenceDir(sctx), s.runEvidenceLinks(sctx), provider, s.attachRunEvidenceMedia(sctx, provider, steps, rounds), compact)
 	return pipelineMD, riskLine, testingMD
 }
 
