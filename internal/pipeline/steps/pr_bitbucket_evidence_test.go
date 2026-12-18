@@ -225,6 +225,32 @@ func TestPRStep_BitbucketWithoutImagesMakesNoEvidenceCalls(t *testing.T) {
 	}
 }
 
+func TestPRStep_BitbucketNeverUploadsANonImageFileReportedAsAScreenshot(t *testing.T) {
+	t.Parallel()
+	api := newFakeBitbucketPRAPI(t, 42, "https://bitbucket.org/test/repo/pull-requests/42")
+	dir, baseSHA, headSHA := setupGitRepo(t)
+	sctx := newTestContextWithDBRecords(t, prDraftAgent(), dir, baseSHA, headSHA, config.Commands{})
+	enableDefaultEvidence(sctx)
+	sctx.Env = fakeBitbucketEnv(api.server.URL)
+	sctx.Repo.UpstreamURL = "git@ssh.bitbucket.org:test/repo.git"
+	conversation := writeEvidenceFile(t, filepath.Join(sctx.EvidenceDir, "review"), "answers.ndjson", []byte(`{"answered_by":"operator"}`))
+	notes := writeEvidenceFile(t, sctx.EvidenceDir, "notes.txt", []byte("not an image"))
+	findings := fmt.Sprintf(`{"findings":[],"summary":"","testing_summary":"Evidence was collected.","artifacts":[{"kind":"screenshot","label":"Conversation","path":%q},{"kind":"image","label":"Notes","path":%q}]}`, conversation, notes)
+	insertCompletedStep(t, sctx, types.StepTest, findings, "")
+
+	outcome, err := (&PRStep{}).Execute(sctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if api.downloadPosts != 0 || len(api.downloads) != 0 {
+		t.Fatalf("uploaded %d non-image file(s) to Downloads: %v", api.downloadPosts, api.downloads)
+	}
+	if api.commentPosts != 0 || len(outcome.EvidenceLinks) != 0 {
+		t.Fatalf("comments=%d links=%v; want none when no artifact is an image file", api.commentPosts, outcome.EvidenceLinks)
+	}
+}
+
 type failingEvidenceCommenter struct{ t *testing.T }
 
 func (c failingEvidenceCommenter) UploadDownload(_ context.Context, name, path string) (string, error) {

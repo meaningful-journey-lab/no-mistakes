@@ -106,7 +106,7 @@ func bitbucketEvidenceImage(sctx *pipeline.StepContext, commenter prEvidenceComm
 		}
 		return evidenceImage{label: label, url: artifact.URL}, true
 	}
-	if artifact.Path == "" || !isImageArtifact(artifact.Kind, artifact.Path) {
+	if artifact.Path == "" || !isImageArtifact("", artifact.Path) {
 		return evidenceImage{}, false
 	}
 	if !filepath.IsAbs(artifact.Path) {
