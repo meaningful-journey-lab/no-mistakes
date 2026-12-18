@@ -70,6 +70,50 @@ func (h *Host) UpdatePR(ctx context.Context, pr *scm.PR, content scm.PRContent) 
 	return h.toPR(updated), nil
 }
 
+// UploadDownload uploads a local file to the repository's Downloads area and
+// returns the URL it is served from.
+func (h *Host) UploadDownload(ctx context.Context, name, path string) (string, error) {
+	if h.client == nil {
+		return "", errors.New("bitbucket client is not configured")
+	}
+	return h.client.UploadDownload(ctx, h.repo, name, path)
+}
+
+// UpsertMarkedComment writes body as a PR comment identified by marker: the
+// first live comment containing marker that the authenticated account wrote is
+// updated in place (Bitbucket lets only an author edit a comment), otherwise a
+// new comment is posted, so a re-run never stacks duplicates and each account
+// keeps its own comment. body must contain marker.
+func (h *Host) UpsertMarkedComment(ctx context.Context, pr *scm.PR, marker, body string) error {
+	if h.client == nil {
+		return errors.New("bitbucket client is not configured")
+	}
+	if marker == "" || !strings.Contains(body, marker) {
+		return errors.New("comment body must contain its marker")
+	}
+	id, err := strconv.Atoi(pr.Number)
+	if err != nil {
+		return fmt.Errorf("invalid Bitbucket PR number %q: %w", pr.Number, err)
+	}
+	account, err := h.client.CurrentAccountID(ctx)
+	if err != nil {
+		return err
+	}
+	comments, err := h.client.ListPRComments(ctx, h.repo, id)
+	if err != nil {
+		return err
+	}
+	for _, comment := range comments {
+		if comment.Deleted || comment.AuthorID != account || !strings.Contains(comment.Raw, marker) {
+			continue
+		}
+		_, err := h.client.UpdatePRComment(ctx, h.repo, id, comment.ID, body)
+		return err
+	}
+	_, err = h.client.CreatePRComment(ctx, h.repo, id, body)
+	return err
+}
+
 func (h *Host) GetPRState(ctx context.Context, pr *scm.PR) (scm.PRState, error) {
 	id, err := strconv.Atoi(pr.Number)
 	if err != nil {

@@ -1643,6 +1643,7 @@ func runToInfo(d *db.DB, r *db.Run, steps []*db.StepResult) *ipc.RunInfo {
 		BaseSHA:            r.BaseSHA,
 		Status:             r.Status,
 		PRURL:              r.PRURL,
+		EvidenceLinks:      r.EvidenceLinks,
 		Error:              r.Error,
 		CIReady:            r.CIReadyAt != nil,
 		CIReadyNoCI:        r.CIReadyNoCI,

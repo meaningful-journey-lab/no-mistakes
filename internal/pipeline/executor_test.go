@@ -752,6 +752,30 @@ func TestExecutor_StepOutcomePRURL_EmitsRunUpdated(t *testing.T) {
 	}
 }
 
+func TestExecutor_StepOutcomeEvidenceLinks_PersistedOnTheRun(t *testing.T) {
+	database, p, run, repo := setupTest(t)
+	workDir := t.TempDir()
+
+	links := []string{"https://bitbucket.org/test/repo/downloads/1-a.png", "https://bitbucket.org/test/repo/downloads/2-b.png"}
+	prStep := &mockStep{
+		name:    types.StepPR,
+		outcome: &StepOutcome{ExitCode: 0, PRURL: "https://bitbucket.org/test/repo/pull-requests/9", EvidenceLinks: links},
+	}
+
+	exec := NewExecutor(database, p, nil, nil, []Step{newPassStep(types.StepReview), prStep}, nil)
+	if err := exec.Execute(context.Background(), run, repo, workDir); err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+
+	stored, err := database.GetRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.EvidenceLinks) != 2 || stored.EvidenceLinks[0] != links[0] || stored.EvidenceLinks[1] != links[1] {
+		t.Fatalf("stored evidence links = %v, want %v", stored.EvidenceLinks, links)
+	}
+}
+
 func TestExecutor_SkippedOutcome_EmitsSkippedEvent(t *testing.T) {
 	database, p, run, repo := setupTest(t)
 	workDir := t.TempDir()

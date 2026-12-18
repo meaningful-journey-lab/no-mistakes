@@ -45,3 +45,24 @@ func TestNewClientFromEnvPrefersExplicitEnvironment(t *testing.T) {
 		t.Fatalf("baseURL = %q, want https://explicit.example", client.baseURL)
 	}
 }
+
+func TestNewClientFromEnvAcceptsABaseURLWithOrWithoutTheAPIVersion(t *testing.T) {
+	for _, configured := range []string{
+		"https://api.bitbucket.org",
+		"https://api.bitbucket.org/",
+		"https://api.bitbucket.org/2.0",
+		"https://api.bitbucket.org/2.0/",
+	} {
+		client, err := NewClientFromEnv([]string{
+			envEmail + "=me@example.com",
+			envToken + "=token",
+			envAPIBaseURL + "=" + configured,
+		})
+		if err != nil {
+			t.Fatalf("%q: %v", configured, err)
+		}
+		if client.baseURL != "https://api.bitbucket.org" {
+			t.Errorf("%q: baseURL = %q, want https://api.bitbucket.org so request paths add /2.0 exactly once", configured, client.baseURL)
+		}
+	}
+}

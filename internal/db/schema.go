@@ -444,4 +444,7 @@ CREATE INDEX IF NOT EXISTS idx_step_rounds_step_round ON step_rounds (step_resul
 CREATE INDEX IF NOT EXISTS idx_runs_repo_branch_created_id ON runs (repo_id, branch, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_status_created_id ON runs (status, created_at DESC, id DESC);
 COMMIT;`,
+	// Evidence image URLs the PR step embedded in a provider PR comment, as a
+	// JSON array (nullable; NULL means none).
+	`ALTER TABLE runs ADD COLUMN evidence_links TEXT`,
 }

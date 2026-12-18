@@ -160,10 +160,14 @@ export NO_MISTAKES_BITBUCKET_EMAIL=you@example.com
 export NO_MISTAKES_BITBUCKET_API_TOKEN=your-api-token
 
 # Optional: override the API base URL
-export NO_MISTAKES_BITBUCKET_API_BASE_URL=https://api.bitbucket.org/2.0
+export NO_MISTAKES_BITBUCKET_API_BASE_URL=https://api.bitbucket.org
 ```
 
 Get an API token from [Bitbucket account settings](https://bitbucket.org/account/settings/app-passwords/).
+
+The repository is resolved from the upstream remote. Any of these forms works, with or without a trailing `.git` or `/`: scp-style (`git@bitbucket.org:workspace/repo.git`, or `git@ssh.bitbucket.org:workspace/repo.git` since Bitbucket Cloud's SSH host moved), `ssh://git@ssh.bitbucket.org[:port]/workspace/repo.git`, and `https://[user@]bitbucket.org/workspace/repo.git`. The host must be `bitbucket.org` or one of its subdomains; look-alike hosts such as `bitbucket.org.example.com` are rejected.
+
+Image evidence from the Test step is embedded in a single PR comment: commit-pinned links when `test.evidence.store_in_repo` is on, otherwise files uploaded to the repository's Downloads area (the API token needs repository write access and permission to read its own account, so a re-run can find and edit its own comment; each account keeps one evidence comment per PR). See [`test.evidence`](/no-mistakes/reference/global-config/#testevidence).
 
 **What you get:**
 

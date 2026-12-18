@@ -14,7 +14,6 @@ import (
 
 	"github.com/kunchenguid/no-mistakes/internal/agent"
 	"github.com/kunchenguid/no-mistakes/internal/conventional"
-	"github.com/kunchenguid/no-mistakes/internal/db"
 	"github.com/kunchenguid/no-mistakes/internal/git"
 	"github.com/kunchenguid/no-mistakes/internal/pipeline"
 	"github.com/kunchenguid/no-mistakes/internal/safepath"
@@ -28,6 +27,12 @@ type PRStep struct {
 	// the GitHub host's user-attachments client. Tests inject a stub so they
 	// never talk to live GitHub.
 	mediaUploader userAssetUploader
+
+	// evidence caches this execution's evidence-branch publication so the PR
+	// render and the Bitbucket evidence comment share one publish. Execute
+	// resets it; a step instance serves one run.
+	evidence      *evidenceLinks
+	evidenceReady bool
 }
 
 type prContent struct {
@@ -105,6 +110,7 @@ func (s *PRStep) Name() types.StepName { return types.StepPR }
 
 func (s *PRStep) Execute(sctx *pipeline.StepContext) (*pipeline.StepOutcome, error) {
 	sctx.PublicIntentBrief = ""
+	s.evidence, s.evidenceReady = nil, false
 	if err := assertPipelineHeadContinuity(sctx, s.Name()); err != nil {
 		return nil, err
 	}
@@ -277,7 +283,7 @@ func (s *PRStep) Execute(sctx *pipeline.StepContext) (*pipeline.StepOutcome, err
 			if err := sctx.DB.UpdateRunPRURL(sctx.Run.ID, updated.URL); err != nil {
 				slog.Warn("failed to persist PR URL", "run", sctx.Run.ID, "url", updated.URL, "err", err)
 			}
-			return &pipeline.StepOutcome{PRURL: updated.URL}, nil
+			return &pipeline.StepOutcome{PRURL: updated.URL, EvidenceLinks: s.publishPREvidenceComment(sctx, host, provider, updated)}, nil
 		}
 		return &pipeline.StepOutcome{}, nil
 	}
@@ -326,7 +332,7 @@ func (s *PRStep) Execute(sctx *pipeline.StepContext) (*pipeline.StepOutcome, err
 	if err := verifyClosingIssues(ctx, host, created, sctx); err != nil {
 		return nil, err
 	}
-	return &pipeline.StepOutcome{PRURL: created.URL}, nil
+	return &pipeline.StepOutcome{PRURL: created.URL, EvidenceLinks: s.publishPREvidenceComment(sctx, host, provider, created)}, nil
 }
 
 // retargetExistingPRIfNeeded moves an already-open PR onto a per-run
@@ -854,20 +860,10 @@ func (s *PRStep) buildPipelineSection(sctx *pipeline.StepContext, provider scm.P
 }
 
 func (s *PRStep) buildPipelineSectionFor(sctx *pipeline.StepContext, provider scm.Provider, owned bool) (pipelineMD, riskLine, testingMD string) {
-	steps, err := sctx.DB.GetStepsByRun(sctx.Run.ID)
+	steps, rounds, err := loadRunStepsAndRounds(sctx)
 	if err != nil {
 		slog.Warn("failed to query step results for pipeline summary", "error", err)
 		return "", "", ""
-	}
-
-	rounds := make(map[string][]*db.StepRound, len(steps))
-	for _, sr := range steps {
-		r, err := sctx.DB.GetRoundsByStep(sr.RoundsStepID())
-		if err != nil {
-			slog.Warn("failed to query rounds for step", "step", sr.StepName, "error", err)
-			continue
-		}
-		rounds[sr.ID] = r
 	}
 
 	policy := pipelineAttestationPolicy{}
@@ -891,7 +887,7 @@ func (s *PRStep) buildPipelineSectionFor(sctx *pipeline.StepContext, provider sc
 	if sctx.Config != nil {
 		compact = sctx.Config.Test.Evidence.Compact
 	}
-	testingMD = buildPRTestingSummary(steps, rounds, sctx.Repo.UpstreamURL, sctx.Run.HeadSHA, sctx.WorkDir, testEvidenceDir(sctx), publishRunEvidence(sctx), provider, s.attachRunEvidenceMedia(sctx, provider, steps, rounds), compact)
+	testingMD = buildPRTestingSummary(steps, rounds, sctx.Repo.UpstreamURL, sctx.Run.HeadSHA, sctx.WorkDir, testEvidenceDir(sctx), s.runEvidenceLinks(sctx), provider, s.attachRunEvidenceMedia(sctx, provider, steps, rounds), compact)
 	return pipelineMD, riskLine, testingMD
 }
 

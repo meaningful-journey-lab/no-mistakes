@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -112,11 +113,14 @@ type Run struct {
 	// ClosingIssueRefsLockedAt is non-nil once a PR body composition has sampled
 	// ClosingIssueRefs, after which a reattach can no longer add to them.
 	ClosingIssueRefsLockedAt *int64
-	CreatedAt                int64
-	UpdatedAt                int64
+	// EvidenceLinks are the evidence image URLs the PR step embedded in a
+	// provider PR comment (Bitbucket), in artifact order.
+	EvidenceLinks []string
+	CreatedAt     int64
+	UpdatedAt     int64
 }
 
-const runColumns = `id, repo_id, branch, head_sha, base_sha, worktree_dir, submitted_head_sha, no_mistakes_version, no_mistakes_build_sha, review_approved_head_sha, status, pr_url, pr_state, pr_state_observed_at, ci_ready_at, COALESCE(ci_ready_no_ci, 0), ci_released_at, last_pushed_sha, push_target_kind, push_target_fingerprint, push_ref, last_pushed_at, push_generation, COALESCE(push_active, 0), terminal_head_verified_at, custody_returned_at, error, awaiting_agent_since, COALESCE(parked_ms, 0), intent, intent_source, intent_session_id, intent_score, %s, launch_nonce, launch_validation_generation, launch_intent_digest, launch_receipt_claimed_at, pr_base_branch, COALESCE(omit_intent, 0), pi_profile, COALESCE(quota_routing, ''), verification_plan, closing_issue_refs, closing_issue_refs_locked_at, created_at, updated_at`
+const runColumns = `id, repo_id, branch, head_sha, base_sha, worktree_dir, submitted_head_sha, no_mistakes_version, no_mistakes_build_sha, review_approved_head_sha, status, pr_url, pr_state, pr_state_observed_at, ci_ready_at, COALESCE(ci_ready_no_ci, 0), ci_released_at, last_pushed_sha, push_target_kind, push_target_fingerprint, push_ref, last_pushed_at, push_generation, COALESCE(push_active, 0), terminal_head_verified_at, custody_returned_at, error, awaiting_agent_since, COALESCE(parked_ms, 0), intent, intent_source, intent_session_id, intent_score, %s, launch_nonce, launch_validation_generation, launch_intent_digest, launch_receipt_claimed_at, pr_base_branch, COALESCE(omit_intent, 0), pi_profile, COALESCE(quota_routing, ''), verification_plan, closing_issue_refs, closing_issue_refs_locked_at, evidence_links, created_at, updated_at`
 
 func (d *DB) runColumns() string {
 	intentCheck := "NULL"
@@ -129,7 +133,7 @@ func (d *DB) runColumns() string {
 func scanRun(row interface {
 	Scan(...any) error
 }, r *Run) error {
-	var storedClosingIssues sql.NullString
+	var storedClosingIssues, storedEvidenceLinks sql.NullString
 	err := row.Scan(
 		&r.ID, &r.RepoID, &r.Branch, &r.HeadSHA, &r.BaseSHA, &r.WorktreeDir, &r.SubmittedHeadSHA, &r.NoMistakesVersion, &r.NoMistakesBuildSHA, &r.ReviewApprovedHeadSHA, &r.Status,
 		&r.PRURL, &r.PRState, &r.PRStateObservedAt, &r.CIReadyAt, &r.CIReadyNoCI, &r.CIReleasedAt,
@@ -139,7 +143,7 @@ func scanRun(row interface {
 		&r.Intent, &r.IntentSource, &r.IntentSessionID, &r.IntentScore, &r.IntentCheckJSON,
 		&r.LaunchNonce, &r.LaunchValidationGeneration, &r.LaunchIntentDigest, &r.LaunchReceiptClaimedAt,
 		&r.PRBaseBranch, &r.OmitIntent, &r.PiProfile, &r.QuotaRouting, &r.VerificationPlan,
-		&storedClosingIssues, &r.ClosingIssueRefsLockedAt,
+		&storedClosingIssues, &r.ClosingIssueRefsLockedAt, &storedEvidenceLinks,
 		&r.CreatedAt, &r.UpdatedAt,
 	)
 	if err != nil {
@@ -148,6 +152,12 @@ func scanRun(row interface {
 	r.ClosingIssueRefs, err = closingissues.Decode(storedClosingIssues.String)
 	if err != nil {
 		return fmt.Errorf("decode run closing issue references: %w", err)
+	}
+	r.EvidenceLinks = nil
+	if storedEvidenceLinks.String != "" {
+		if err := json.Unmarshal([]byte(storedEvidenceLinks.String), &r.EvidenceLinks); err != nil {
+			return fmt.Errorf("decode run evidence links: %w", err)
+		}
 	}
 	return nil
 }
@@ -528,6 +538,23 @@ func (d *DB) UpdateRunStatus(id string, status types.RunStatus) error {
 	_, err := d.sql.Exec(`UPDATE runs SET status = ?, push_active = CASE WHEN ? THEN 0 ELSE push_active END, terminal_head_verified_at = NULL, updated_at = ? WHERE id = ?`, status, status.Terminal(), now(), id)
 	if err != nil {
 		return fmt.Errorf("update run status: %w", err)
+	}
+	return nil
+}
+
+// UpdateRunEvidenceLinks records the evidence image URLs the PR step embedded
+// in a provider PR comment. An empty list clears the record.
+func (d *DB) UpdateRunEvidenceLinks(id string, links []string) error {
+	var value any
+	if len(links) > 0 {
+		encoded, err := json.Marshal(links)
+		if err != nil {
+			return fmt.Errorf("update run evidence links: %w", err)
+		}
+		value = string(encoded)
+	}
+	if _, err := d.sql.Exec(`UPDATE runs SET evidence_links = ?, updated_at = ? WHERE id = ?`, value, now(), id); err != nil {
+		return fmt.Errorf("update run evidence links: %w", err)
 	}
 	return nil
 }

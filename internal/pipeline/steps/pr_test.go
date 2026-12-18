@@ -933,6 +933,7 @@ func TestPRStep_BitbucketMissingEnvSkipsBeforeBuildingContent(t *testing.T) {
 	ag := &mockAgent{name: "test"}
 	sctx := newTestContextWithDBRecords(t, ag, dir, baseSHA, headSHA, config.Commands{})
 	sctx.Repo.UpstreamURL = "https://bitbucket.org/test/repo.git"
+	sctx.Env = noBitbucketCredentialsEnv()
 
 	step := &PRStep{}
 	outcome, err := step.Execute(sctx)
