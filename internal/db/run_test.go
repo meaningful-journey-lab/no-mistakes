@@ -1268,6 +1268,33 @@ func TestUpdateRunPRURL(t *testing.T) {
 	}
 }
 
+func TestUpdateRunEvidenceLinksRoundTripsAndClears(t *testing.T) {
+	d := openTestDB(t)
+	repo, _ := d.InsertRepo("/home/user/project", "git@ssh.bitbucket.org:ws/project.git", "main")
+	run, _ := d.InsertRun(repo.ID, "feature", "abc", "def")
+
+	if got, _ := d.GetRun(run.ID); len(got.EvidenceLinks) != 0 {
+		t.Fatalf("a new run has evidence links %v, want none", got.EvidenceLinks)
+	}
+	links := []string{"https://bitbucket.org/ws/project/downloads/1-a.png", "https://bitbucket.org/ws/project/raw/abc/b.png?x=1,2"}
+	if err := d.UpdateRunEvidenceLinks(run.ID, links); err != nil {
+		t.Fatalf("update evidence links: %v", err)
+	}
+	got, err := d.GetRun(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.EvidenceLinks) != 2 || got.EvidenceLinks[0] != links[0] || got.EvidenceLinks[1] != links[1] {
+		t.Fatalf("evidence links = %v, want %v in order", got.EvidenceLinks, links)
+	}
+	if err := d.UpdateRunEvidenceLinks(run.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.GetRun(run.ID); len(got.EvidenceLinks) != 0 {
+		t.Fatalf("evidence links after clearing = %v, want none", got.EvidenceLinks)
+	}
+}
+
 func TestUpdateRunPRStateFinalizesActiveTerminalOutcomes(t *testing.T) {
 	for _, state := range []string{"merged", "closed"} {
 		t.Run(state, func(t *testing.T) {

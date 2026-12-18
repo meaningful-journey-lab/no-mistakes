@@ -83,7 +83,7 @@ func (s *PRStep) publishPREvidenceComment(sctx *pipeline.StepContext, host scm.H
 		return nil
 	}
 
-	if err := commenter.UpsertMarkedComment(sctx.Ctx, pr, bitbucketEvidenceMarker, renderBitbucketEvidenceComment(images)); err != nil {
+	if err := commenter.UpsertMarkedComment(sctx.Ctx, pr, bitbucketEvidenceMarker, renderBitbucketEvidenceComment(images, sctx.Run.HeadSHA)); err != nil {
 		sctx.Log(fmt.Sprintf("Bitbucket evidence comment failed, keeping the PR as it is: %v", err))
 		return nil
 	}
@@ -92,6 +92,9 @@ func (s *PRStep) publishPREvidenceComment(sctx *pipeline.StepContext, host scm.H
 		urls = append(urls, image.url)
 	}
 	sctx.Log(fmt.Sprintf("posted Bitbucket evidence comment with %d image(s)", len(urls)))
+	for _, link := range urls {
+		sctx.Log("evidence image: " + link)
+	}
 	return urls
 }
 
@@ -164,10 +167,18 @@ func bitbucketDownloadName(digest, path string) string {
 	return hash + "-" + base
 }
 
-func renderBitbucketEvidenceComment(images []evidenceImage) string {
+func renderBitbucketEvidenceComment(images []evidenceImage, headSHA string) string {
 	var b strings.Builder
 	b.WriteString(bitbucketEvidenceMarker)
 	b.WriteString("\n## Evidence\n")
+	if head := strings.TrimSpace(headSHA); head != "" {
+		if len(head) > 12 {
+			head = head[:12]
+		}
+		b.WriteString("\nCaptured at head `")
+		b.WriteString(head)
+		b.WriteString("`.\n")
+	}
 	for _, image := range images {
 		b.WriteString("\n**")
 		b.WriteString(markdownAltText(image.label))

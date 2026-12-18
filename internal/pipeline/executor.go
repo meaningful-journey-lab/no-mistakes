@@ -1765,6 +1765,12 @@ rounds:
 		// If the step produced a PR URL, propagate it to the run and emit an update.
 		if outcome.PRURL != "" {
 			run.PRURL = &outcome.PRURL
+			if len(outcome.EvidenceLinks) > 0 {
+				run.EvidenceLinks = outcome.EvidenceLinks
+				if err := e.db.UpdateRunEvidenceLinks(run.ID, outcome.EvidenceLinks); err != nil {
+					slog.Warn("failed to persist evidence links", "run", run.ID, "error", err)
+				}
+			}
 			e.emitRunEvent(ipc.EventRunUpdated, run, repo)
 		}
 

@@ -125,8 +125,11 @@ type runView struct {
 	Status       string
 	HeadSHA      string
 	PRURL        string
-	CIReady      bool
-	CIReadyNoCI  bool
+	// EvidenceLinks are the evidence image URLs the PR step embedded in a
+	// provider PR comment.
+	EvidenceLinks []string
+	CIReady       bool
+	CIReadyNoCI   bool
 	// AwaitingAgentSince is the unix-seconds time the run parked at a gate
 	// awaiting the driving agent, or nil when the run is not parked. It powers
 	// the top-level parked signal in the run object.
@@ -166,6 +169,7 @@ func runViewFromIPC(r *ipc.RunInfo) runView {
 	if r.PRURL != nil {
 		rv.PRURL = *r.PRURL
 	}
+	rv.EvidenceLinks = r.EvidenceLinks
 	for _, s := range r.Steps {
 		sv := stepView{
 			ID:               s.ID,
@@ -215,6 +219,7 @@ func runViewFromDB(r *db.Run, steps []*db.StepResult, database *db.DB) runView {
 	if r.PRURL != nil {
 		rv.PRURL = *r.PRURL
 	}
+	rv.EvidenceLinks = r.EvidenceLinks
 	for _, s := range steps {
 		sv := stepView{
 			ID:             s.ID,
@@ -540,6 +545,9 @@ func runObjectFieldWithKey(key string, rv runView) toon.Field {
 	}
 	if rv.PRURL != "" {
 		fields = append(fields, toon.Field{Key: "pr", Value: rv.PRURL})
+	}
+	if len(rv.EvidenceLinks) > 0 {
+		fields = append(fields, toon.Field{Key: "evidence", Value: rv.EvidenceLinks})
 	}
 	fields = append(fields, toon.Field{Key: "findings", Value: rv.findingsTally()})
 

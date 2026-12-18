@@ -52,6 +52,8 @@ func TestPRStep_BitbucketUploadsEvidenceImagesAndCommentsOnce(t *testing.T) {
 	t.Parallel()
 	api := newFakeBitbucketPRAPI(t, 42, "https://bitbucket.org/test/repo/pull-requests/42")
 	sctx, _ := bitbucketEvidenceFixture(t, api, map[string]string{"a.png": "alpha-bytes", "b.png": "beta-bytes"})
+	var logs []string
+	sctx.Log = func(line string) { logs = append(logs, line) }
 
 	outcome, err := (&PRStep{}).Execute(sctx)
 	if err != nil {
@@ -82,6 +84,15 @@ func TestPRStep_BitbucketUploadsEvidenceImagesAndCommentsOnce(t *testing.T) {
 	}
 	if len(outcome.EvidenceLinks) != 2 {
 		t.Fatalf("EvidenceLinks = %v, want both image links", outcome.EvidenceLinks)
+	}
+	if want := "Captured at head `" + sctx.Run.HeadSHA[:12] + "`"; !strings.Contains(raw, want) {
+		t.Fatalf("comment does not say which head it captured (%s):\n%s", want, raw)
+	}
+	logged := strings.Join(logs, "\n")
+	for _, link := range wantLinks {
+		if !strings.Contains(logged, "evidence image: "+link) {
+			t.Fatalf("step log does not list %s:\n%s", link, logged)
+		}
 	}
 	for _, link := range wantLinks {
 		found := false
@@ -282,9 +293,12 @@ func TestRenderBitbucketEvidenceCommentEmbedsEveryImage(t *testing.T) {
 	body := renderBitbucketEvidenceComment([]evidenceImage{
 		{label: "Desktop", url: "https://bitbucket.org/ws/r/downloads/1-d.png"},
 		{label: "Mobile [375]", url: "https://bitbucket.org/ws/r/downloads/2-m.png"},
-	})
+	}, "0123456789abcdef0123456789abcdef01234567")
 	if !strings.HasPrefix(body, bitbucketEvidenceMarker) {
 		t.Fatalf("comment must start with its marker:\n%s", body)
+	}
+	if !strings.Contains(body, "Captured at head `0123456789ab`.") {
+		t.Fatalf("comment must name the head it captured, truncated to 12 characters:\n%s", body)
 	}
 	for _, want := range []string{"![Desktop](https://bitbucket.org/ws/r/downloads/1-d.png)", "![Mobile (375)](https://bitbucket.org/ws/r/downloads/2-m.png)"} {
 		if !strings.Contains(body, want) {

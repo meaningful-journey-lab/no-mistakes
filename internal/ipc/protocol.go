@@ -512,6 +512,7 @@ type RunInfo struct {
 	BaseSHA          string          `json:"base_sha"`
 	Status           types.RunStatus `json:"status"`
 	PRURL            *string         `json:"pr_url,omitempty"`
+	EvidenceLinks    []string        `json:"evidence_links,omitempty"`
 	Error            *string         `json:"error,omitempty"`
 	CIReady          bool            `json:"ci_ready,omitempty"`
 	CIReadyNoCI      bool            `json:"ci_ready_no_ci,omitempty"`
