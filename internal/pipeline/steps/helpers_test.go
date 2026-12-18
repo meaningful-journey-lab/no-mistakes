@@ -2,13 +2,18 @@ package steps
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -311,6 +316,104 @@ type fakeBitbucketPRAPI struct {
 	existingPRID   int
 	existingPRURL  string
 	createdPRURL   string
+
+	// comments is the PR comment thread the fake serves and mutates; the
+	// counters record how each write arrived.
+	comments       []fakeBitbucketComment
+	commentPosts   int
+	commentPuts    int
+	commentPRPaths []string
+	// downloads records the multipart uploads to the Downloads area by file
+	// name; failDownloads answers them with a 500.
+	downloads     map[string][]byte
+	downloadPosts int
+	failDownloads bool
+}
+
+type fakeBitbucketComment struct {
+	ID  int
+	Raw string
+}
+
+var fakeBitbucketCommentPath = regexp.MustCompile(`^/2\.0/repositories/test/repo/pullrequests/(\d+)/comments(?:/(\d+))?$`)
+
+func (api *fakeBitbucketPRAPI) handleComments(t *testing.T, w http.ResponseWriter, r *http.Request, match []string) {
+	t.Helper()
+	w.Header().Set("Content-Type", "application/json")
+	writeComment := func(c fakeBitbucketComment) {
+		fmt.Fprintf(w, `{"id":%d,"content":{"raw":%s}}`, c.ID, strconv.Quote(c.Raw))
+	}
+	readRaw := func() string {
+		var payload struct {
+			Content struct {
+				Raw string `json:"raw"`
+			} `json:"content"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode comment body: %v", err)
+		}
+		return payload.Content.Raw
+	}
+	switch {
+	case r.Method == http.MethodGet && match[2] == "":
+		values := make([]string, 0, len(api.comments))
+		for _, c := range api.comments {
+			values = append(values, fmt.Sprintf(`{"id":%d,"content":{"raw":%s}}`, c.ID, strconv.Quote(c.Raw)))
+		}
+		fmt.Fprintf(w, `{"values":[%s]}`, strings.Join(values, ","))
+	case r.Method == http.MethodPost && match[2] == "":
+		api.commentPosts++
+		api.commentPRPaths = append(api.commentPRPaths, match[1])
+		c := fakeBitbucketComment{ID: 1000 + len(api.comments), Raw: readRaw()}
+		api.comments = append(api.comments, c)
+		w.WriteHeader(http.StatusCreated)
+		writeComment(c)
+	case r.Method == http.MethodPut && match[2] != "":
+		api.commentPuts++
+		id, _ := strconv.Atoi(match[2])
+		for i := range api.comments {
+			if api.comments[i].ID == id {
+				api.comments[i].Raw = readRaw()
+				writeComment(api.comments[i])
+				return
+			}
+		}
+		http.NotFound(w, r)
+	default:
+		t.Fatalf("unexpected Bitbucket comment request: %s %s", r.Method, r.URL.String())
+	}
+}
+
+func (api *fakeBitbucketPRAPI) handleDownloads(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	api.downloadPosts++
+	if api.failDownloads {
+		http.Error(w, "downloads unavailable", http.StatusInternalServerError)
+		return
+	}
+	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" {
+		t.Fatalf("download upload content type = %q, want multipart/form-data", r.Header.Get("Content-Type"))
+	}
+	reader := multipart.NewReader(r.Body, params["boundary"])
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("read download upload: %v", err)
+		}
+		if part.FormName() != "files" {
+			t.Fatalf("download upload field = %q, want files", part.FormName())
+		}
+		data, _ := io.ReadAll(part)
+		if api.downloads == nil {
+			api.downloads = map[string][]byte{}
+		}
+		api.downloads[part.FileName()] = data
+	}
+	w.WriteHeader(http.StatusCreated)
 }
 
 func newFakeBitbucketPRAPI(t *testing.T, existingPRID int, existingPRURL string) *fakeBitbucketPRAPI {
@@ -363,6 +466,10 @@ func newFakeBitbucketPRAPI(t *testing.T, existingPRID int, existingPRURL string)
 				api.existingPRID,
 				api.existingPRURL,
 			)
+		case r.Method == http.MethodPost && r.URL.Path == "/2.0/repositories/test/repo/downloads":
+			api.handleDownloads(t, w, r)
+		case fakeBitbucketCommentPath.MatchString(r.URL.Path):
+			api.handleComments(t, w, r, fakeBitbucketCommentPath.FindStringSubmatch(r.URL.Path))
 		default:
 			t.Fatalf("unexpected Bitbucket PR API request: %s %s", r.Method, r.URL.String())
 		}

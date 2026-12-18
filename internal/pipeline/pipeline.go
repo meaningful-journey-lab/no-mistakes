@@ -221,6 +221,10 @@ type StepOutcome struct {
 	// completes, never while that outcome is parked or after a failed round.
 	ReviewApprovedHeadSHA string
 
+	// EvidenceLinks are the evidence image URLs the PR step linked from a
+	// provider comment on the PR (Bitbucket), in artifact order.
+	EvidenceLinks []string
+
 	// DurationOverrideMS, when positive, replaces the wall-clock duration
 	// reported for this step. Used by demo mode to show realistic durations
 	// without actually waiting.

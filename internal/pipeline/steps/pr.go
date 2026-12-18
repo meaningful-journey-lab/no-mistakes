@@ -14,7 +14,6 @@ import (
 
 	"github.com/kunchenguid/no-mistakes/internal/agent"
 	"github.com/kunchenguid/no-mistakes/internal/conventional"
-	"github.com/kunchenguid/no-mistakes/internal/db"
 	"github.com/kunchenguid/no-mistakes/internal/git"
 	"github.com/kunchenguid/no-mistakes/internal/pipeline"
 	"github.com/kunchenguid/no-mistakes/internal/safepath"
@@ -277,7 +276,7 @@ func (s *PRStep) Execute(sctx *pipeline.StepContext) (*pipeline.StepOutcome, err
 			if err := sctx.DB.UpdateRunPRURL(sctx.Run.ID, updated.URL); err != nil {
 				slog.Warn("failed to persist PR URL", "run", sctx.Run.ID, "url", updated.URL, "err", err)
 			}
-			return &pipeline.StepOutcome{PRURL: updated.URL}, nil
+			return &pipeline.StepOutcome{PRURL: updated.URL, EvidenceLinks: s.publishPREvidenceComment(sctx, host, provider, updated)}, nil
 		}
 		return &pipeline.StepOutcome{}, nil
 	}
@@ -326,7 +325,7 @@ func (s *PRStep) Execute(sctx *pipeline.StepContext) (*pipeline.StepOutcome, err
 	if err := verifyClosingIssues(ctx, host, created, sctx); err != nil {
 		return nil, err
 	}
-	return &pipeline.StepOutcome{PRURL: created.URL}, nil
+	return &pipeline.StepOutcome{PRURL: created.URL, EvidenceLinks: s.publishPREvidenceComment(sctx, host, provider, created)}, nil
 }
 
 // retargetExistingPRIfNeeded moves an already-open PR onto a per-run
@@ -854,20 +853,10 @@ func (s *PRStep) buildPipelineSection(sctx *pipeline.StepContext, provider scm.P
 }
 
 func (s *PRStep) buildPipelineSectionFor(sctx *pipeline.StepContext, provider scm.Provider, owned bool) (pipelineMD, riskLine, testingMD string) {
-	steps, err := sctx.DB.GetStepsByRun(sctx.Run.ID)
+	steps, rounds, err := loadRunStepsAndRounds(sctx)
 	if err != nil {
 		slog.Warn("failed to query step results for pipeline summary", "error", err)
 		return "", "", ""
-	}
-
-	rounds := make(map[string][]*db.StepRound, len(steps))
-	for _, sr := range steps {
-		r, err := sctx.DB.GetRoundsByStep(sr.RoundsStepID())
-		if err != nil {
-			slog.Warn("failed to query rounds for step", "step", sr.StepName, "error", err)
-			continue
-		}
-		rounds[sr.ID] = r
 	}
 
 	policy := pipelineAttestationPolicy{}

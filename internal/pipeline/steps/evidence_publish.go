@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/kunchenguid/no-mistakes/internal/bitbucket"
 	"github.com/kunchenguid/no-mistakes/internal/evidence"
 	"github.com/kunchenguid/no-mistakes/internal/paths"
 	"github.com/kunchenguid/no-mistakes/internal/pipeline"
@@ -52,13 +53,14 @@ func publishRunEvidence(sctx *pipeline.StepContext) *evidenceLinks {
 	// URL: the latter can carry an embedded credential, and a PR body must
 	// never publish one. Without a link base there is nothing to gain from
 	// publishing, so the branch is not pushed at all rather than pushed and
-	// never referenced. Only GitHub blob/raw URLs are derivable today.
+	// never referenced. Only GitHub and Bitbucket Cloud blob/raw URLs are
+	// derivable today.
 	linkURL := sctx.Repo.UpstreamURL
 	if forkURL := strings.TrimSpace(sctx.Repo.ForkURL); forkURL != "" {
 		linkURL = forkURL
 	}
-	repoPath := githubRepoPath(linkURL)
-	if repoPath == "" {
+	blobBase, rawBase := evidenceLinkBases(linkURL)
+	if blobBase == nil {
 		sctx.Log("test evidence not published: this provider has no derivable file links, linking local paths instead")
 		return nil
 	}
@@ -100,9 +102,35 @@ func publishRunEvidence(sctx *pipeline.StepContext) *evidenceLinks {
 	for _, file := range result.Files {
 		links.files[file] = true
 	}
-	links.blobBase = "https://github.com/" + repoPath + "/blob/" + url.PathEscape(result.CommitSHA) + "/"
-	links.rawBase = "https://raw.githubusercontent.com/" + repoPath + "/" + url.PathEscape(result.CommitSHA) + "/"
+	links.blobBase = blobBase(result.CommitSHA)
+	links.rawBase = rawBase(result.CommitSHA)
 	return links
+}
+
+// evidenceLinkBases returns the commit-pinned blob and raw URL builders for
+// the repository a remote names, or nil builders when its host has no
+// derivable file links.
+func evidenceLinkBases(remote string) (blob, raw func(commit string) string) {
+	if repoPath := githubRepoPath(remote); repoPath != "" {
+		blob = func(commit string) string {
+			return "https://github.com/" + repoPath + "/blob/" + url.PathEscape(commit) + "/"
+		}
+		raw = func(commit string) string {
+			return "https://raw.githubusercontent.com/" + repoPath + "/" + url.PathEscape(commit) + "/"
+		}
+		return blob, raw
+	}
+	if repo, err := bitbucket.ParseRepoRef(remote); err == nil {
+		repoPath := url.PathEscape(repo.Workspace) + "/" + url.PathEscape(repo.RepoSlug)
+		blob = func(commit string) string {
+			return "https://bitbucket.org/" + repoPath + "/src/" + url.PathEscape(commit) + "/"
+		}
+		raw = func(commit string) string {
+			return "https://bitbucket.org/" + repoPath + "/raw/" + url.PathEscape(commit) + "/"
+		}
+		return blob, raw
+	}
+	return nil, nil
 }
 
 // target returns the PR link for an artifact path published by this run, or ""
